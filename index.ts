@@ -40,10 +40,6 @@ import {
 const CONFIG_PATH = join(getAgentDir(), 'oracle.json');
 const MAX_CONVERSATION_CHARS = 120_000;
 const MAX_TOOL_OUTPUT_TOKENS = 4_096;
-const TOOL_MODEL_MAP = {
-  anthropic: { provider: 'openai-codex', id: 'gpt-5.6-sol' },
-  'openai-codex': { provider: 'anthropic', id: 'claude-opus-5' },
-} as const;
 const TOOL_SYSTEM_PROMPT = `You are Oracle, an independent second-opinion adviser.
 
 Answer <oracle-request> directly and concisely. Form your own judgement rather than merely endorsing its assumptions. Point out material risks, uncertainties, or stronger alternatives when relevant.
@@ -242,20 +238,28 @@ interface OracleToolSelection extends OracleSelection {
   currentModel: Model<Api>;
 }
 
-function resolveToolOracle(ctx: ExtensionContext): OracleToolSelection {
+async function resolveToolOracle(ctx: ExtensionContext): Promise<OracleToolSelection> {
   const currentModel = ctx.model;
   if (!currentModel) throw new Error('No current model is selected');
 
-  const target = TOOL_MODEL_MAP[currentModel.provider as keyof typeof TOOL_MODEL_MAP];
+  const { pairs, warning } = await loadModelPairs();
+  if (warning) throw new Error(warning);
+
+  const currentModelKey = modelKey(currentModel);
+  const target = pairs[currentModelKey];
   if (!target) {
-    throw new Error(`No Oracle model is mapped for provider ${currentModel.provider}`);
+    throw new Error(`No Oracle model selected for ${currentModelKey}. Run /oracle to select one.`);
+  }
+  if (target === currentModelKey) {
+    throw new Error('Oracle requires a different model. Run /oracle to select one.');
   }
 
-  const model = ctx.modelRegistry.find(target.provider, target.id);
+  await ctx.modelRegistry.refresh();
+  const model = ctx.modelRegistry
+    .getAvailable()
+    .find((candidate) => modelKey(candidate) === target);
   if (!model) {
-    throw new Error(
-      `Mapped Oracle model ${target.provider}/${target.id} is not in the Pi model catalogue`,
-    );
+    throw new Error(`Saved Oracle model ${target} is unavailable. Run /oracle to select another.`);
   }
 
   return {
@@ -610,10 +614,11 @@ export default function (pi: ExtensionAPI) {
     name: 'oracle',
     label: 'Oracle',
     description:
-      'Ask a mapped model for an independent second opinion. Anthropic uses openai-codex/gpt-5.6-sol; OpenAI Codex uses anthropic/claude-opus-5. Conversation history can be included explicitly; otherwise include all relevant context in the prompt. Responses are limited to 4,096 output tokens.',
-    promptSnippet: 'Ask a mapped model for an independent second opinion',
+      'Ask the model the user selected in /oracle for an independent second opinion. Conversation history can be included explicitly; otherwise include all relevant context in the prompt. Responses are limited to 4,096 output tokens.',
+    promptSnippet: 'Ask the user-selected Oracle model for an independent second opinion',
     promptGuidelines: [
       "Use oracle when the user asks for another model's opinion or a consequential decision remains genuinely uncertain; include all relevant context in the oracle prompt.",
+      'If there is no saved Oracle model or it is unavailable, ask the user to select one with /oracle.',
     ],
     parameters: Type.Object({
       prompt: Type.String({
@@ -629,7 +634,7 @@ export default function (pi: ExtensionAPI) {
       ),
     }),
     async execute(_toolCallId, params, signal, onUpdate, ctx) {
-      const selection = resolveToolOracle(ctx);
+      const selection = await resolveToolOracle(ctx);
       const { currentModel, model, thinkingLevel } = selection;
       const includeContext = params.includeContext === true;
       onUpdate?.({

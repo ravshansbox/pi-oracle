@@ -1,11 +1,12 @@
 import assert from 'node:assert/strict';
-import { mkdtemp } from 'node:fs/promises';
+import { mkdtemp, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import { initTheme } from '@earendil-works/pi-coding-agent';
 
-process.env['PI_CODING_AGENT_DIR'] = await mkdtemp(join(tmpdir(), 'pi-oracle-'));
+const agentDirectory = await mkdtemp(join(tmpdir(), 'pi-oracle-'));
+process.env['PI_CODING_AGENT_DIR'] = agentDirectory;
 const { default: extension } = await import('../index.ts');
 initTheme('dark');
 
@@ -39,8 +40,6 @@ function model(provider: string, id: string) {
 
 function modelRegistry(models: any[], requests: any[]) {
   return {
-    find: (provider: string, id: string) =>
-      models.find((item) => item.provider === provider && item.id === id),
     refresh: async () => {},
     getAvailable: () => models,
     getApiKeyAndHeaders: async () => ({
@@ -70,7 +69,7 @@ function modelRegistry(models: any[], requests: any[]) {
   };
 }
 
-test('oracle tool sends requests to the base URL resolved by authentication', async () => {
+test('oracle tool asks the user to select a model when no pairing has been saved', async () => {
   const requests: any[] = [];
   const { tools } = load();
   const ctx = {
@@ -79,20 +78,22 @@ test('oracle tool sends requests to the base URL resolved by authentication', as
     modelRegistry: modelRegistry([model('openai-codex', 'gpt-5.6-sol')], requests),
   };
 
-  await tools
-    .get('oracle')
-    .execute('call', { prompt: 'Is this right?' }, undefined, undefined, ctx);
-
-  assert.equal(requests[0]?.baseUrl, 'https://enterprise.example');
+  await assert.rejects(
+    tools.get('oracle').execute('call', { prompt: 'Is this right?' }, undefined, undefined, ctx),
+    /No Oracle model selected .*\/oracle/,
+  );
+  assert.deepEqual(requests, []);
 });
 
-test('/oracle sends requests to the base URL resolved by authentication', async () => {
+test('oracle tool reuses the model the user selects in /oracle and both use the authenticated base URL', async () => {
   const requests: any[] = [];
-  const { commands } = load();
-  const oracleModel = model('github-copilot', 'gpt-5');
+  const { commands, tools } = load();
+  const currentModel = model('custom-primary', 'reviewed-model');
+  const oracleModel = model('custom-oracle', 'selected-model');
   const theme = { fg: (_colour: string, text: string) => text, bold: (text: string) => text };
   const ctx = {
     mode: 'tui',
+    model: currentModel,
     thinkingLevel: 'off',
     waitForIdle: async () => {},
     sessionManager: {
@@ -105,8 +106,8 @@ test('/oracle sends requests to the base URL resolved by authentication', async 
           type: 'message',
           message: {
             role: 'assistant',
-            provider: 'anthropic',
-            model: 'claude-opus-5',
+            provider: currentModel.provider,
+            model: currentModel.id,
             stopReason: 'stop',
             content: [{ type: 'text', text: 'Answer.' }],
             timestamp: 2,
@@ -138,6 +139,35 @@ test('/oracle sends requests to the base URL resolved by authentication', async 
   };
 
   await commands.get('oracle').handler('', ctx);
+  await tools
+    .get('oracle')
+    .execute('call', { prompt: 'Is this right?' }, undefined, undefined, ctx);
 
-  assert.equal(requests[0]?.baseUrl, 'https://enterprise.example');
+  assert.deepEqual(
+    requests.map(({ provider, id, baseUrl }) => ({ provider, id, baseUrl })),
+    Array.from({ length: 2 }, () => ({
+      provider: oracleModel.provider,
+      id: oracleModel.id,
+      baseUrl: 'https://enterprise.example',
+    })),
+  );
+});
+
+test('oracle tool asks the user to select again when the saved model is unavailable', async () => {
+  const requests: any[] = [];
+  await writeFile(
+    join(agentDirectory, 'oracle.json'),
+    JSON.stringify({ 'custom-primary/another-model': 'custom-oracle/unavailable-model' }),
+  );
+  const { tools } = load();
+  const ctx = {
+    model: model('custom-primary', 'another-model'),
+    modelRegistry: modelRegistry([model('custom-oracle', 'available-model')], requests),
+  };
+
+  await assert.rejects(
+    tools.get('oracle').execute('call', { prompt: 'Is this right?' }, undefined, undefined, ctx),
+    /custom-oracle\/unavailable-model is unavailable.*\/oracle/,
+  );
+  assert.deepEqual(requests, []);
 });

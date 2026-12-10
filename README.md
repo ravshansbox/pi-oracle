@@ -16,12 +16,9 @@ Pi loads the extension from `./index.ts` and registers an `oracle` tool and an `
 
 ### Oracle tool
 
-The LLM can call `oracle` with a prompt containing its question. Set `includeContext: true` to also share recent conversation history; it defaults to `false`. The tool chooses a second model from the current provider:
+The LLM can call `oracle` with a prompt containing its question. Set `includeContext: true` to also share recent conversation history; it defaults to `false`.
 
-| Current provider | Oracle model               |
-| ---------------- | -------------------------- |
-| `anthropic`      | `openai-codex/gpt-5.6-sol` |
-| `openai-codex`   | `anthropic/claude-opus-5`  |
+There is no built-in Oracle model. Run `/oracle` after an answer from the model you want to pair, then select a second model. The tool reuses that selection whenever the paired model calls it. If you switch to a model with no pairing, or your saved Oracle model is no longer available, use `/oracle` to select one. The tool never picks a fallback.
 
 The current thinking level is clamped to the Oracle model's capabilities. With `includeContext: false`, only the tool prompt is sent to the other provider. With it enabled, recent conversation text, tool calls, and tool results are included; hidden thinking, images, and previous Oracle opinions are excluded. Responses are limited to 4,096 output tokens, and nested-call usage is included in pi's session totals.
 
@@ -49,12 +46,12 @@ Oracle sends recent conversation text, tool calls, and tool results to the selec
 
 ## Configuration
 
-Pairings for `/oracle` are stored as a flat map in `<Pi agent directory>/oracle.json` (`~/.pi/agent/oracle.json` by default):
+Pairings set by `/oracle` and shared with the `oracle` tool are stored as a flat map in `<Pi agent directory>/oracle.json` (`~/.pi/agent/oracle.json` by default):
 
 ```json
 {
-  "anthropic/claude-opus-5": "openai-codex/gpt-5.6-sol",
-  "openai-codex/gpt-5.6-sol": "anthropic/claude-opus-5"
+  "provider-a/model-a": "provider-b/model-b",
+  "provider-b/model-b": "provider-a/model-a"
 }
 ```
 
