@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { mkdir, readFile, rename, writeFile } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
 import type { AgentMessage } from '@earendil-works/pi-agent-core';
-import { normalizeContext, Type } from '@earendil-works/pi-ai';
+import { normalizeContext } from '@earendil-works/pi-ai';
 import {
   type Api,
   type AssistantMessage,
@@ -36,6 +36,7 @@ import {
   SelectList,
   Text,
 } from '@earendil-works/pi-tui';
+import { Type } from 'typebox';
 
 const CONFIG_PATH = join(getAgentDir(), 'oracle.json');
 const MAX_CONVERSATION_CHARS = 120_000;
