@@ -18,7 +18,7 @@ Pi loads the extension from `./index.ts` and registers an `oracle` tool and an `
 
 The LLM can call `oracle` with a prompt containing its question. Set `includeContext: true` to also share recent conversation history; it defaults to `false`.
 
-There is no built-in Oracle model. Run `/oracle` after an answer from the model you want to pair, then select a second model. The tool reuses that selection whenever the paired model calls it. If you switch to a model with no pairing, or your saved Oracle model is no longer available, use `/oracle` to select one. The tool never picks a fallback.
+There is no built-in Oracle model. Run `/oracle` after an answer from the provider you want to pair, then select an Oracle model. The tool reuses that choice across models from that provider. If there is no pairing for your current provider, the saved Oracle model is unavailable, or it is the same as your current model, use `/oracle` to choose a different model. The tool never picks a fallback.
 
 The current thinking level is clamped to the Oracle model's capabilities. With `includeContext: false`, only the tool prompt is sent to the other provider. With it enabled, recent conversation text, tool calls, and tool results are included; hidden thinking, images, and previous Oracle opinions are excluded. Responses are limited to 4,096 output tokens, and nested-call usage is included in pi's session totals.
 
@@ -38,7 +38,7 @@ Add an optional review instruction after the command:
 
 Oracle opens a searchable picker containing the authenticated models available in pi, excluding the model that produced the latest answer. Type to filter by model ID, provider, or display name. Press `Tab` to cycle through the selected model's supported thinking levels, then press `Enter` to run the review.
 
-The current Pi thinking level is used by default and clamped to the selected model's capabilities. The selected model is remembered per reviewed model. The next time `/oracle` reviews that model, the previous Oracle model is preselected.
+The current Pi thinking level is used by default and clamped to the selected model's capabilities. The selected model is remembered per reviewed provider. The next time `/oracle` reviews an answer from that provider, the saved Oracle model is preselected if available.
 
 Oracle honours explicit output constraints from the latest user message and optional command instruction. Requests for a short or brief answer suppress the default detailed sections.
 
@@ -46,16 +46,16 @@ Oracle sends recent conversation text, tool calls, and tool results to the selec
 
 ## Configuration
 
-Pairings set by `/oracle` and shared with the `oracle` tool are stored as a flat map in `<Pi agent directory>/oracle.json` (`~/.pi/agent/oracle.json` by default):
+Pairings set by `/oracle` and shared with the `oracle` tool are stored as a map from provider to Oracle model in `<Pi agent directory>/oracle.json` (`~/.pi/agent/oracle.json` by default):
 
 ```json
 {
-  "provider-a/model-a": "provider-b/model-b",
-  "provider-b/model-b": "provider-a/model-a"
+  "provider-a": "provider-b/model-b",
+  "provider-b": "provider-a/model-a"
 }
 ```
 
-Each direction is independent and updates when a different Oracle model is selected.
+Each provider has its own pairing. Older entries keyed by `provider/model` are ignored; run `/oracle` once per provider to set the new pairing.
 
 ## Development
 

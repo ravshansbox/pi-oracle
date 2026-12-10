@@ -103,7 +103,7 @@ function oracleLabel(model: Model<Api>, thinkingLevel: ModelThinkingLevel): stri
 function isModelPairMap(value: unknown): value is ModelPairMap {
   if (!value || typeof value !== 'object' || Array.isArray(value)) return false;
   return Object.entries(value).every(
-    ([key, target]) => key.includes('/') && typeof target === 'string' && target.includes('/'),
+    ([key, target]) => key.length > 0 && typeof target === 'string' && target.includes('/'),
   );
 }
 
@@ -118,7 +118,7 @@ async function loadModelPairs(): Promise<{
       return {
         pairs: {},
         writable: false,
-        warning: `${CONFIG_PATH} must contain a flat map of model identifiers`,
+        warning: `${CONFIG_PATH} must map provider names to Oracle model identifiers`,
       };
     }
     return { pairs: parsed, writable: true };
@@ -132,11 +132,11 @@ async function loadModelPairs(): Promise<{
   }
 }
 
-async function saveModelPair(currentModel: string, oracleModel: string): Promise<void> {
+async function saveModelPair(provider: string, oracleModel: string): Promise<void> {
   const latest = await loadModelPairs();
   if (!latest.writable) throw new Error(latest.warning ?? `Could not update ${CONFIG_PATH}`);
 
-  const pairs = { ...latest.pairs, [currentModel]: oracleModel };
+  const pairs = { ...latest.pairs, [provider]: oracleModel };
   await mkdir(dirname(CONFIG_PATH), { recursive: true });
   const temporaryPath = `${CONFIG_PATH}.${process.pid}.${randomUUID()}.tmp`;
   await writeFile(temporaryPath, `${JSON.stringify(pairs, null, 2)}\n`, {
@@ -148,6 +148,7 @@ async function saveModelPair(currentModel: string, oracleModel: string): Promise
 
 function latestAssistantAnswer(messages: AgentMessage[]): {
   key?: string;
+  provider?: string;
   label?: string;
   error?: string;
 } {
@@ -164,6 +165,7 @@ function latestAssistantAnswer(messages: AgentMessage[]): {
     }
     return {
       key: `${message.provider}/${message.model}`,
+      provider: message.provider,
       label: message.model,
     };
   }
@@ -245,12 +247,15 @@ async function resolveToolOracle(ctx: ExtensionContext): Promise<OracleToolSelec
   const { pairs, warning } = await loadModelPairs();
   if (warning) throw new Error(warning);
 
-  const currentModelKey = modelKey(currentModel);
-  const target = pairs[currentModelKey];
+  const target = Object.hasOwn(pairs, currentModel.provider)
+    ? pairs[currentModel.provider]
+    : undefined;
   if (!target) {
-    throw new Error(`No Oracle model selected for ${currentModelKey}. Run /oracle to select one.`);
+    throw new Error(
+      `No Oracle model selected for ${currentModel.provider}. Run /oracle to select one.`,
+    );
   }
-  if (target === currentModelKey) {
+  if (target === modelKey(currentModel)) {
     throw new Error('Oracle requires a different model. Run /oracle to select one.');
   }
 
@@ -717,11 +722,12 @@ export default function (pi: ExtensionAPI) {
         .buildContextEntries()
         .flatMap((entry) => sessionEntryToContextMessages(entry));
       const latestAnswer = latestAssistantAnswer(messages);
-      if (!latestAnswer.key || !latestAnswer.label) {
+      if (!latestAnswer.key || !latestAnswer.provider || !latestAnswer.label) {
         ctx.ui.notify(latestAnswer.error ?? 'No assistant answer available to review', 'warning');
         return;
       }
       const reviewedModel = latestAnswer.key;
+      const reviewedProvider = latestAnswer.provider;
       const reviewedLabel = latestAnswer.label;
 
       await ctx.modelRegistry.refresh();
@@ -735,14 +741,14 @@ export default function (pi: ExtensionAPI) {
 
       const config = await loadModelPairs();
       if (config.warning) ctx.ui.notify(config.warning, 'warning');
-      const rememberedModel = config.pairs[reviewedModel];
+      const rememberedModel = config.pairs[reviewedProvider];
       const selection = await selectOracleModel(ctx, availableModels, rememberedModel);
       if (!selection) return;
       const { model: selectedModel, thinkingLevel } = selection;
 
       if (config.writable) {
         try {
-          await saveModelPair(reviewedModel, modelKey(selectedModel));
+          await saveModelPair(reviewedProvider, modelKey(selectedModel));
         } catch (error) {
           ctx.ui.notify(error instanceof Error ? error.message : String(error), 'warning');
         }

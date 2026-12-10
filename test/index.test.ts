@@ -69,13 +69,17 @@ function modelRegistry(models: any[], requests: any[]) {
   };
 }
 
-test('oracle tool asks the user to select a model when no pairing has been saved', async () => {
+test('oracle tool asks the user to select a provider pairing rather than reuse a legacy model pairing', async () => {
   const requests: any[] = [];
+  await writeFile(
+    join(agentDirectory, 'oracle.json'),
+    JSON.stringify({ 'legacy-provider/reviewed-model': 'custom-oracle/legacy-model' }),
+  );
   const { tools } = load();
   const ctx = {
-    model: model('anthropic', 'claude-opus-5'),
+    model: model('legacy-provider', 'reviewed-model'),
     thinkingLevel: 'off',
-    modelRegistry: modelRegistry([model('openai-codex', 'gpt-5.6-sol')], requests),
+    modelRegistry: modelRegistry([model('custom-oracle', 'legacy-model')], requests),
   };
 
   await assert.rejects(
@@ -85,7 +89,7 @@ test('oracle tool asks the user to select a model when no pairing has been saved
   assert.deepEqual(requests, []);
 });
 
-test('oracle tool reuses the model the user selects in /oracle and both use the authenticated base URL', async () => {
+test('oracle tool reuses the provider pairing after the user switches models and uses the authenticated base URL', async () => {
   const requests: any[] = [];
   const { commands, tools } = load();
   const currentModel = model('custom-primary', 'reviewed-model');
@@ -139,9 +143,10 @@ test('oracle tool reuses the model the user selects in /oracle and both use the 
   };
 
   await commands.get('oracle').handler('', ctx);
-  await tools
-    .get('oracle')
-    .execute('call', { prompt: 'Is this right?' }, undefined, undefined, ctx);
+  await tools.get('oracle').execute('call', { prompt: 'Is this right?' }, undefined, undefined, {
+    ...ctx,
+    model: model(currentModel.provider, 'another-model'),
+  });
 
   assert.deepEqual(
     requests.map(({ provider, id, baseUrl }) => ({ provider, id, baseUrl })),
@@ -157,7 +162,7 @@ test('oracle tool asks the user to select again when the saved model is unavaila
   const requests: any[] = [];
   await writeFile(
     join(agentDirectory, 'oracle.json'),
-    JSON.stringify({ 'custom-primary/another-model': 'custom-oracle/unavailable-model' }),
+    JSON.stringify({ 'custom-primary': 'custom-oracle/unavailable-model' }),
   );
   const { tools } = load();
   const ctx = {
