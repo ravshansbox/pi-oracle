@@ -60,8 +60,8 @@ Each provider has its own pairing. Older entries keyed by `provider/model` are i
 ## Development
 
 ```bash
-npm install
-npm run check
+pnpm install
+pnpm run check
 ```
 
 ## Releases
